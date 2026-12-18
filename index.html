@@ -223,10 +223,24 @@ if('serviceWorker' in navigator){var b=new Blob(["const CACHE='repcrm-mob-v26';s
       <div class="fg"><label class="fl">Comissão %</label><input class="fi" id="mped-com" type="number" step="0.1" placeholder="3"></div>
       <div class="fg"><label class="fl">Origem</label><input class="fi" id="mped-tipo" placeholder="Ex: Feira, Visita"></div>
     </div>
+    <div class="fg2">
+      <div class="fg"><label class="fl">Transportadora</label><select class="fi" id="mped-transp"></select></div>
+      <div class="fg"><label class="fl">Código de rastreio</label><input class="fi" id="mped-cod" placeholder="Correios/outras"></div>
+    </div>
     <div class="btn-row">
       <button class="btn bs" onclick="fecharModal('mPedM')">Cancelar</button>
       <button class="btn bp" onclick="salvarPedidoM()"><i class="ti ti-check"></i> Salvar</button>
     </div>
+  </div>
+</div>
+
+<!-- Modal rastreio (TRD/Senior) -->
+<div class="mbg" id="mRastreioM">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div class="mtt" id="rastreio-titulo-m">Rastreio</div>
+    <div id="rastreio-body-m" style="font-size:14px;color:var(--t2);line-height:1.5">Consultando…</div>
+    <div class="btn-row" style="margin-top:14px"><button class="btn bs" onclick="fecharModal('mRastreioM')">Fechar</button></div>
   </div>
 </div>
 
@@ -2305,7 +2319,7 @@ function abrirClienteM(id){
         </div>
         <div class="list-right" style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
           <div class="list-val">${fmt(p.val)}</div>
-          <button style="background:none;border:1px solid var(--acc);border-radius:5px;padding:2px 7px;font-size:10px;color:var(--acc);cursor:pointer" onclick="sacCliM('${p.id}')"><i class="ti ti-headset"></i> SAC</button>
+          ${_btnRastrearM(p)}<button style="background:none;border:1px solid var(--acc);border-radius:5px;padding:2px 7px;font-size:10px;color:var(--acc);cursor:pointer" onclick="sacCliM('${p.id}')"><i class="ti ti-headset"></i> SAC</button>
         </div>
       </div>`;}).join('')}
     </div>`:''}
@@ -2883,7 +2897,7 @@ function renderPedidosM(){
   if(filEmpPedM) ps = ps.filter(p=>p.empId===filEmpPedM);
   if(buscaPedM) ps = ps.filter(p=>{
     var c = DB.clientes.find(x=>x.id===p.cliId);
-    return (p.num||'').includes(buscaPedM)||(c?.rs||'').toLowerCase().includes(buscaPedM);
+    return (p.num||'').toLowerCase().includes(buscaPedM)||(p.nf||'').toLowerCase().includes(buscaPedM)||(p.cod||'').toLowerCase().includes(buscaPedM)||(p.transp||'').toLowerCase().includes(buscaPedM)||(c?.rs||'').toLowerCase().includes(buscaPedM);
   });
   ps.sort((a,b)=>(a.dt||'')<(b.dt||'')?1:-1);
 
@@ -2904,11 +2918,12 @@ function renderPedidosM(){
         return `<div class="list-item" style="flex-wrap:wrap;gap:6px">
           <div class="list-body">
             <div class="list-name" style="font-size:13px">${c?.rs||'—'}</div>
-            <div class="list-sub">${fmtD(p.dtFat)||'Sem data fat.'} · NF ${p.nf||'—'}</div>
+            <div class="list-sub">${fmtD(p.dtFat)||'Sem data fat.'} · NF ${p.nf||'—'}${p.transp?' · '+esc(p.transp):''}</div>
           </div>
           <div class="list-right" style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
             <div class="list-val">${fmt(p.valfat||p.val||0)}</div>
             ${e?.sac?`<button style="background:none;border:1px solid var(--acc);border-radius:5px;padding:2px 8px;font-size:10px;color:var(--acc);cursor:pointer" onclick="sacPedM('${p.id}')"><i class="ti ti-headset"></i> SAC</button>`:''}
+            ${_btnRastrearM(p)}
           </div>
         </div>`;
       }).join('') : '<div class="empty"><i class="ti ti-shopping-cart"></i><p>Nenhum pedido encontrado</p></div>'}
@@ -3548,6 +3563,8 @@ function prepNovoPedidoM(cliId){
   sel.innerHTML = DB.empresas.map(e=>`<option value="${e.id}">${e.nome}</option>`).join('');
   if(empAtualM) sel.value = empAtualM;
   carregarClisMPed();
+  preencherSelectTranspM('mped-transp', sel.value, null);
+  { var _codEl=document.getElementById('mped-cod'); if(_codEl) _codEl.value=''; }
   if(cliId) setTimeout(()=>{ document.getElementById('mped-cli').value=cliId; },100);
   document.getElementById('mped-dt').value = dataISO(new Date());
   document.getElementById('mped-num').value = '';
@@ -3563,6 +3580,7 @@ function carregarClisMPed(){
   var eid = document.getElementById('mped-emp').value;
   var clis = DB.clientes.filter(c=>c.empId===eid&&!c.encerrado).sort((a,b)=>(a.rs||'').localeCompare(b.rs||''));
   document.getElementById('mped-cli').innerHTML = clis.map(c=>`<option value="${c.id}">${c.rs}</option>`).join('');
+  preencherSelectTranspM('mped-transp', eid, null);
 }
 
 function salvarPedidoM(){
@@ -3582,6 +3600,8 @@ function salvarPedidoM(){
     com: parseFloat(document.getElementById('mped-com').value)||3,
     fatcom, valfat:0, pays,
     tipo: document.getElementById('mped-tipo').value||null,
+    transp: document.getElementById('mped-transp')?.value||'',
+    cod: document.getElementById('mped-cod')?.value?.trim()||null,
     naTransp: false
   });
   salvarDB();
@@ -4946,17 +4966,141 @@ function rotaLoteCli(){
   toastM('Abrindo rota com '+cls.length+' cliente(s)...');
   window.open(url,'_blank');
 }
+// ── Transportadoras + rastreio (mesmo cadastro do desktop) ──
+function getTransportadorasM(empId){
+  var base=[
+    {nome:'Correios',tipo:'correios',rastreioTipo:'correios'},
+    {nome:'Senior TMS',tipo:'senior',rastreioTipo:'senior'},
+    {nome:'TRD Transportes',tipo:'senior',rastreioTipo:'senior',tenantDomain:'trdtransportes.com.br'},
+    {nome:'Rodonaves',tipo:'custom',rastreioTipo:'url',rastreioUrl:'https://rodonaves.com.br/rastreio-de-mercadoria?rastreiemercadoria=2&cpfcnpj={cnpj}&numnf={nf}'},
+  ];
+  var e=DB.empresas.find(function(x){return x.id===empId;});
+  var extras=(e&&e.transportadoras)||[];
+  return base.concat(extras.filter(function(t){return !base.some(function(b){return b.nome===t.nome;});}));
+}
+function preencherSelectTranspM(selectId, empId, valorAtual){
+  var sel=document.getElementById(selectId); if(!sel) return;
+  sel.innerHTML='<option value="">— selecione —</option>'+getTransportadorasM(empId).map(function(t){
+    return '<option value="'+esc(t.nome)+'"'+(valorAtual&&t.nome===valorAtual?' selected':'')+'>'+esc(t.nome)+'</option>';
+  }).join('');
+}
+function _transpSlugM(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); }
+function _configTranspPedidoM(p){
+  var lista=getTransportadorasM(p.empId||empAtualM);
+  var alvo=_transpSlugM(p.transp);
+  return lista.find(function(t){return _transpSlugM(t.nome)===alvo;})||null;
+}
+function _tipoRastreioPedidoM(p){
+  var cfg=_configTranspPedidoM(p);
+  if(cfg&&cfg.rastreioTipo) return cfg;
+  var tr=_transpSlugM(p.transp);
+  if(tr.indexOf('rodonave')>=0) return {nome:p.transp,rastreioTipo:'url',rastreioUrl:'https://rodonaves.com.br/rastreio-de-mercadoria?rastreiemercadoria=2&cpfcnpj={cnpj}&numnf={nf}'};
+  if(tr.indexOf('correio')>=0) return {nome:p.transp,rastreioTipo:'correios'};
+  if(tr.indexOf('trd')>=0) return {nome:p.transp,rastreioTipo:'senior',tenantDomain:'trdtransportes.com.br'};
+  if(tr.indexOf('senior')>=0) return {nome:p.transp,rastreioTipo:'senior',tenantDomain:'trdtransportes.com.br'};
+  return null;
+}
+function _temRastreioM(p){ return !!_tipoRastreioPedidoM(p); }
+function _btnRastrearM(p){
+  var cfg=_tipoRastreioPedidoM(p);
+  if(!cfg) return '';
+  if(cfg.rastreioTipo==='correios'&&!String(p.cod||'').trim()) return '';
+  return '<button style="background:none;border:1px solid #0891b2;border-radius:5px;padding:2px 7px;font-size:10px;color:#0891b2;cursor:pointer" onclick="rastrearPedidoM(\''+p.id+'\')"><i class="ti ti-truck-delivery"></i> Rastrear</button>';
+}
+async function rastrearPedidoM(pedId){
+  var p=DB.pedidos.find(function(x){return x.id===pedId;});
+  if(!p){ toastM('Pedido não encontrado'); return; }
+  var cfgT=_tipoRastreioPedidoM(p);
+  if(!cfgT){ toastM('Rastreio não configurado para "'+(p.transp||'—')+'". Cadastre em Transportadoras (desktop).'); return; }
+  if(cfgT.rastreioTipo==='correios'){
+    var cod=String(p.cod||'').trim();
+    if(!cod){ toastM('Pedido sem código de rastreio dos Correios.'); return; }
+    window.open('https://www.correios.com.br/rastreamento?objetos='+encodeURIComponent(cod),'_blank');
+    return;
+  }
+  if(cfgT.rastreioTipo==='url'){
+    var cUrl=DB.clientes.find(function(x){return x.id===p.cliId;});
+    var cnpjU=cUrl?String(cUrl.cnpj||'').replace(/\D/g,''):'';
+    var nfU=String(p.nf||'').split('-')[0].replace(/\D/g,'');
+    var tplU=String(cfgT.rastreioUrl||'');
+    if(tplU.indexOf('{cnpj}')>=0&&cnpjU.length<11){ toastM('Cliente sem CNPJ válido para rastrear.'); return; }
+    if(tplU.indexOf('{nf}')>=0&&!nfU){ toastM('Pedido sem número de NF para rastrear.'); return; }
+    if(tplU.indexOf('{cod}')>=0&&!String(p.cod||'').trim()){ toastM('Pedido sem código de rastreio.'); return; }
+    var urlT=tplU
+      .replaceAll('{cod}',encodeURIComponent(String(p.cod||'')))
+      .replaceAll('{nf}',encodeURIComponent(nfU))
+      .replaceAll('{cnpj}',encodeURIComponent(cnpjU))
+      .replaceAll('{pedido}',encodeURIComponent(String(p.num||'')));
+    if(!urlT||urlT.indexOf('{')>=0){ toastM('Link de rastreio inválido para esta transportadora.'); return; }
+    window.open(urlT,'_blank');
+    return;
+  }
+  if(cfgT.rastreioTipo!=='senior'){ toastM('Esta transportadora não tem rastreio automático configurado.'); return; }
+  var tenantDomain=String(cfgT.tenantDomain||'').trim().replace(/^https?:\/\//i,'').replace(/\/.*$/,'').replace(/^www\./i,'');
+  if(!tenantDomain){ toastM('Configure o domínio Senior desta transportadora (desktop → Transportadoras).'); return; }
+  var tenantSlug=tenantDomain.split('.')[0];
+  var c=DB.clientes.find(function(x){return x.id===p.cliId;});
+  var cnpj=c?String(c.cnpj||'').replace(/\D/g,''):'';
+  var nf=String(p.nf||'').split('-')[0].replace(/\D/g,'');
+  if(cnpj.length<11){ toastM('Cliente sem CNPJ válido para rastrear.'); return; }
+  if(!nf){ toastM('Pedido sem número de NF para rastrear.'); return; }
+  var tituloEl=document.getElementById('rastreio-titulo-m');
+  var bodyEl=document.getElementById('rastreio-body-m');
+  if(!tituloEl||!bodyEl) return;
+  tituloEl.textContent='🚚 Rastreio — '+(p.transp||'');
+  bodyEl.innerHTML='🔄 Consultando '+esc(p.transp||'')+' (NF '+esc(nf)+')…';
+  abrirModal('mRastreioM');
+  try{
+    var resp=await fetch('https://platform.senior.com.br/t/senior.com.br/bridge/1.0/anonymous/rest/tms/tck/actions/externalTenantConsultaTracking',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-tenant':tenantSlug,'x-tenantdomain':tenantDomain,'externaluser':'true'},
+      body:JSON.stringify({documento:nf,inscricaoFiscal:cnpj,somenteFasesExecutadas:false,pageRequest:{offset:0,size:10}})
+    });
+    if(!resp.ok) throw new Error('HTTP '+resp.status);
+    var data=await resp.json();
+    var lista=(data&&data.listaTracking)||[];
+    if(!lista.length){ bodyEl.innerHTML='Nenhum rastreio encontrado para NF '+esc(nf)+' com este CNPJ.'; return; }
+    var item=lista[0], trk=item.tracking||{};
+    var fases=(item.listaTrackingFase||[]).filter(function(f){return f.executada;}).sort(function(a,b){return (a.sequencia||0)-(b.sequencia||0);});
+    var html='<div style="background:var(--s2);border-radius:10px;padding:12px;margin-bottom:12px">';
+    [['Código',trk.codigo||'—'],['Situação',(trk.situacao&&trk.situacao.descricao)||'—'],['Previsão',trk.dataPrevisaoEntrega?fmtDM(String(trk.dataPrevisaoEntrega).slice(0,10)):'—'],['Emitente',trk.nomeCliente||'—'],['Filial',(trk.filial&&trk.filial.nome)||'—']].forEach(function(r){
+      html+='<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--bdr)"><span style="color:var(--t3);font-size:12px">'+esc(r[0])+'</span><span style="font-weight:700;color:var(--t1);font-size:13px;text-align:right">'+esc(r[1])+'</span></div>';
+    });
+    html+='</div>';
+    if(fases.length){
+      html+='<div style="font-weight:700;margin-bottom:6px">Linha do tempo</div>';
+      fases.forEach(function(f){
+        var dt=f.dataExecucao?new Date(f.dataExecucao).toLocaleString('pt-BR'):'—';
+        html+='<div style="display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--bdr)"><span style="color:var(--t3);font-size:11px;min-width:105px">'+esc(dt)+'</span><span><b>'+esc((f.fase&&f.fase.descricao)||'')+'</b>'+(f.observacao?' — '+esc(f.observacao):'')+'</span></div>';
+      });
+    }
+    bodyEl.innerHTML=html;
+  }catch(e){
+    bodyEl.innerHTML='<span style="color:var(--red)">❌ Não consegui consultar: '+esc(e.message||String(e))+'</span>';
+  }
+}
 function sacPedM(pedId){ sacCliM(pedId); }
+function _sacAplicarTplM(tpl,p,c,e){
+  var vars={nf:p.nf||'(sem NF)', cliente:c?c.rs:'—', razao:c?c.rs:'—', pedido:p.num||'—', num:p.num||'—',
+    empresa:e?e.nome:'', valor:fmtM(p.valfat||p.val||0), transportadora:p.transp||'—', data:p.dt?fmtDM(p.dt):'—'};
+  return String(tpl||'').replace(/\{(\w+)\}/g,function(m,k){ return vars.hasOwnProperty(k)?vars[k]:m; });
+}
 function sacCliM(pedId){
   var p=DB.pedidos.find(x=>x.id===pedId); if(!p) return;
   var c=DB.clientes.find(x=>x.id===p.cliId);
   var e=DB.empresas.find(x=>x.id===p.empId);
-  if(!e?.sac){toastM('E-mail SAC não cadastrado na empresa');return;}
-  var nf=p.nf||p.num||'(sem NF)'; var razao=c?.rs||'—';
-  var assunto=encodeURIComponent('Chamado SAC ('+nf+') - ('+razao+')');
-  var corpo=encodeURIComponent('Olá! Referente a NF '+nf+' - Cliente '+razao+', segue item para análise.');
+  if(!e){toastM('Empresa não encontrada');return;}
+  var assunto=_sacAplicarTplM(e.sacAssunto||'Chamado SAC ({nf}) - ({cliente})',p,c,e);
+  var corpo=_sacAplicarTplM(e.sacCorpo||'Olá! Referente a NF {nf} - Cliente {cliente}, segue item para análise.',p,c,e);
+  if(e.sacCanal==='whatsapp'){
+    var telSAC=String(e.sacFone||'').replace(/\D/g,'');
+    if(telSAC.length<10){toastM('Cadastre o telefone do SAC no cadastro da empresa (desktop → Editar Empresa).');return;}
+    _wppM(telSAC, corpo);
+    return;
+  }
+  if(!e.sac){toastM('E-mail SAC não cadastrado na empresa');return;}
   var cc=c?.email?'&cc='+encodeURIComponent(c.email):'';
-  var mailto='mailto:'+e.sac+'?subject='+assunto+'&body='+corpo+cc;
+  var mailto='mailto:'+e.sac+'?subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(corpo)+cc;
   var a=document.createElement('a'); a.href=mailto; document.body.appendChild(a); a.click(); document.body.removeChild(a);
 }
 
