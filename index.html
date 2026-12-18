@@ -1889,13 +1889,47 @@ document.addEventListener('click', function(e){
   if(e.target.classList.contains('mbg')) fecharModal(e.target.id);
 });
 
-// ── Navegação ────────────────────────────────────────────
+// ── Navegação (com pilha de 1 passo: voltar nunca sai do sistema) ──
+var _navHistM=[], _clienteAtualM=null, _restaurandoM=false, _trapVoltarM=false;
+function _navSnapshotM(){ return {p:paginaAtual||'dash', cli:_clienteAtualM||null}; }
+function _navEmpurrarM(){
+  _navHistM.push(_navSnapshotM());
+  if(_navHistM.length>50) _navHistM.shift();
+}
 function navM(p){
+  if(!_restaurandoM&&p!==paginaAtual) _navEmpurrarM();
+  _clienteAtualM=null;
   paginaAtual = p;
   document.querySelectorAll('.bnav-item').forEach(b => b.classList.remove('act'));
   var btn = document.getElementById('bnav-'+p);
   if(btn) btn.classList.add('act');
   renderM();
+}
+function voltarM(){
+  // 1 passo: fecha modal aberto; senao volta a tela/cliente anterior; na raiz, fica (nao fecha o sistema)
+  var aberto=document.querySelector('.mbg.open');
+  if(aberto){ fecharModal(aberto.id); return; }
+  var ant=_navHistM.pop();
+  if(!ant){ try{ history.pushState({repcrm:1},''); }catch(e){} return; }
+  _restaurandoM=true;
+  try{
+    paginaAtual=ant.p||'dash';
+    document.querySelectorAll('.bnav-item').forEach(b => b.classList.remove('act'));
+    var btn=document.getElementById('bnav-'+paginaAtual);
+    if(btn) btn.classList.add('act');
+    if(ant.cli){ _clienteAtualM=null; abrirClienteM(ant.cli); }
+    else { _clienteAtualM=null; renderM(); }
+  }finally{ _restaurandoM=false; }
+}
+function _armarVoltarM(){
+  if(_trapVoltarM) return; _trapVoltarM=true;
+  try{ history.pushState({repcrm:1},''); }catch(e){}
+  window.addEventListener('popstate', function(){
+    // Foto em tela cheia tem o handler proprio (fecha a foto); recoloca a armadilha depois
+    if(document.getElementById('foto-tela-cheia')){ setTimeout(function(){ try{ history.pushState({repcrm:1},''); }catch(e){} },400); return; }
+    voltarM();
+    try{ history.pushState({repcrm:1},''); }catch(e){}
+  });
 }
 
 // ── Renderização principal ───────────────────────────────
@@ -2279,12 +2313,14 @@ function renderListaClientesM(){
 function abrirClienteM(id){
   var c = DB.clientes.find(x=>x.id===id);
   if(!c) return;
+  if(!_restaurandoM&&_clienteAtualM!==id) _navEmpurrarM();
+  _clienteAtualM=id;
   var e = DB.empresas.find(x=>x.id===c.empId);
   var pedsCli = DB.pedidos.filter(p=>p.cliId===id&&!p.cancelado).sort((a,b)=>b.dt>a.dt?1:-1);
   var cont = document.getElementById('main-content');
   cont.innerHTML = `
   <div class="section">
-    <button class="btn bs" style="width:auto;padding:8px 14px;margin-bottom:14px" onclick="navM('clientes')"><i class="ti ti-arrow-left"></i> Voltar</button>
+    <button class="btn bs" style="width:auto;padding:8px 14px;margin-bottom:14px" onclick="voltarM()"><i class="ti ti-arrow-left"></i> Voltar</button>
     <div class="detalhe-header">
       <div class="detalhe-av" style="background:${e?.cor||'var(--acc)'}">${inic(c.rs)}</div>
       <div>
@@ -2956,7 +2992,7 @@ function renderVendasM(){
   var html='<div style="padding:12px">';
   html+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">';
   html+='<div style="font-size:16px;font-weight:700;color:var(--t1)"><i class="ti ti-chart-line" style="color:var(--grn)"></i> Vendas</div>';
-  html+='<button onclick="navM(\'mais\')" style="background:none;border:none;color:var(--t3);font-size:22px;cursor:pointer"><i class="ti ti-arrow-left"></i></button>';
+  html+='<button onclick="voltarM()" style="background:none;border:none;color:var(--t3);font-size:22px;cursor:pointer"><i class="ti ti-arrow-left"></i></button>';
   html+='</div>';
 
   // Filtro de ano
@@ -5111,6 +5147,7 @@ function init(){
   if(DB.empresas.length) empAtualM = DB.empresas[0].id;
   atualizarBadgeAgendaM();
   renderM();
+  _armarVoltarM();
 }
 
 window.addEventListener('load', function(){
