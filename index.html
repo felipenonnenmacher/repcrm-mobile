@@ -162,29 +162,14 @@ if('serviceWorker' in navigator){var b=new Blob(["const CACHE='repcrm-mob-v26';s
 
 <!-- NAVEGAÇÃO INFERIOR -->
 <div class="bottom-nav">
-  <button class="bnav-item" id="bnav-hoje" onclick="navM('hoje')">
-    <i class="ti ti-list-check" style="color:#7c3aed"></i>Hoje
-    <span class="bnav-badge" id="badge-hoje-m" style="display:none">0</span>
-  </button>
   <button class="bnav-item act" id="bnav-dash" onclick="navM('dash')">
     <i class="ti ti-layout-dashboard"></i>Início
-  </button>
-  <button class="bnav-item" id="bnav-clientes" onclick="navM('clientes')">
-    <i class="ti ti-users"></i>Clientes
-  </button>
-  <button class="bnav-item" id="bnav-leads" onclick="navM('leads')">
-    <i class="ti ti-target-arrow" style="color:var(--org)"></i>Leads
-    <span class="bnav-badge" id="badge-leads-m" style="display:none">0</span>
-  </button>
-  <button class="bnav-item" id="bnav-agenda" onclick="navM('agenda')">
-    <i class="ti ti-calendar-event"></i>Agenda
-    <span class="bnav-badge" id="badge-agenda-m" style="display:none">0</span>
   </button>
   <button class="bnav-item" id="bnav-fiscal" onclick="navM('fiscal')">
     <i class="ti ti-receipt-2" style="color:#185FA5"></i>Fiscal
   </button>
-  <button class="bnav-item" id="bnav-mais" onclick="navM('mais')">
-    <i class="ti ti-dots"></i>Mais
+  <button class="bnav-item" id="bnav-proximos" onclick="navM('proximos')">
+    <i class="ti ti-map-pin" style="color:var(--acc2)"></i>Mapas
   </button>
 </div>
 </div>
@@ -1976,10 +1961,25 @@ function renderDashM(){
   var todosClientes=DB.clientes.filter(c=>!c.encerrado);
   var ativosTotal=todosClientes.filter(c=>dias(c)<=60).length;
   var inativosTotal=todosClientes.filter(c=>dias(c)>90).length;
+  // Atalhos da tela inicial (mesmos destinos, barra inferior fica só com Início/Fiscal/Mapas)
+  var nHojeQ=DB.tarefas.filter(t=>!t.done&&t.dt&&t.dt<=hjStr).length;
+  var nLeadsQ=(DB.leads||[]).filter(l=>l.estagio!=='Convertido'&&l.estagio!=='Perdido').length;
+  var qbtn=function(pagina,icone,cor,label,n){
+    return `<button class="chip" style="display:inline-flex;align-items:center;gap:6px" onclick="navM('${pagina}')"><i class="ti ${icone}" style="color:${cor}"></i>${label}${n?`<span style="background:var(--red);color:#fff;font-size:10px;font-weight:800;border-radius:9px;padding:0 5px;line-height:16px">${n}</span>`:''}</button>`;
+  };
+  var quickNav='<div style="display:flex;gap:8px;overflow-x:auto;padding:12px 12px 0;scrollbar-width:none">'
+    +qbtn('hoje','ti-list-check','#7c3aed','Hoje',nHojeQ)
+    +qbtn('clientes','ti-users','var(--acc)','Clientes',0)
+    +qbtn('leads','ti-target-arrow','var(--org)','Leads',nLeadsQ)
+    +qbtn('agenda','ti-calendar-event','var(--acc)','Agendas',nHojeQ)
+    +qbtn('fiscal','ti-receipt-2','#185FA5','Fiscal',0)
+    +qbtn('proximos','ti-map-pin','var(--acc2)','Mapas',0)
+    +qbtn('vendas','ti-chart-line','var(--grn)','Vendas',0)
+    +'</div>';
 
   var empTabs=DB.empresas.map(emp=>`<button class="emp-tab ${emp.id===empAtualM?'act':''}" onclick="selecionarEmpM('${emp.id}')"><div class="emp-dot" style="background:${emp.cor}"></div>${emp.nome.split(' ')[0]}</button>`).join('');
 
-  cont.innerHTML=`
+  cont.innerHTML=quickNav+`
   <div class="card" style="margin:12px 12px 0;padding:14px 12px">
     <div style="font-size:13px;font-weight:700;color:var(--t3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px">Geral — ${hoje.toLocaleString('pt-BR',{month:'long',year:'numeric'})}</div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
@@ -2037,9 +2037,10 @@ function renderDashM(){
       <div class="card-title"><i class="ti ti-shopping-cart" style="color:var(--acc)"></i>Pedidos — ${e?.nome||''} <span style="font-size:10px;background:var(--acc);color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">${pedMes.length} no mês</span></div>
       ${ultPedidos.map(p=>{var cli=DB.clientes.find(x=>x.id===p.cliId);return `<div class="list-item">
         <div class="list-body">
-          <div class="list-name">${cli?.rs||'—'}</div>
-          <div class="list-sub">${fmtD(p.dt)} · ${fmt(p.val||0)}${p.dtFat?` · <span style="color:var(--grn)">Fat.</span> <span style="color:var(--t2);font-size:11px;font-weight:600">${p.nf?'NF '+p.nf:''}</span>`:`<span style="color:var(--org)"> · Em aberto</span> <span style="color:var(--t3);font-size:11px">Ped. ${p.num||''}</span>`}</div>
+          <div class="list-name">${cli?`<span class="lnk" style="color:var(--acc);cursor:pointer" onclick="abrirClienteM('${cli.id}')">${esc(cli.rs)}</span>`:'—'}</div>
+          <div class="list-sub">${fmtD(p.dt)} · ${fmt(p.val||0)}${p.dtFat?` · <span style="color:var(--grn)">Fat.</span> <span style="color:var(--t2);font-size:11px;font-weight:600">${p.nf?'NF '+p.nf:''}</span>`:`<span style="color:var(--org)"> · Em aberto</span> <span style="color:var(--t3);font-size:11px">Ped. ${p.num||''}</span>`}${p.transp?' · '+esc(p.transp):''}</div>
         </div>
+        <div class="list-right">${_btnRastrearM(p)}</div>
       </div>`;}).join('')}
     </div>`:''}
     <div style="display:flex;gap:10px;margin-top:4px">
